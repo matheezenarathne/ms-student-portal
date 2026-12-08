@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Panel | Matheesha Senarathne</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="reg-container" style="max-width: 960px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <span class="brand-badge" style="margin-bottom: 6px;">ADMIN PANEL</span>
+        <h2>Matheesha Senarathne — Management</h2>
+      </div>
+      <div style="display: flex; gap: 10px;">
+        <a href="dashboard.html" class="btn btn-outline">← Student View</a>
+        <button id="theme-toggle" class="btn btn-outline">🌓</button>
+        <button id="logout-btn" class="btn btn-danger">Logout</button>
+      </div>
+    </div>
+
+    <!-- 1. Create New Badge -->
+    <div class="card">
+      <h3 style="margin-bottom: 14px;">1. Add New Class Badge</h3>
+      <form id="badge-form" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end;">
+        <div class="form-group">
+          <label>Exam Year *</label>
+          <input type="number" id="badge_year" class="form-control" placeholder="e.g., 2027" required>
+        </div>
+        <div class="form-group">
+          <label>Badge Type *</label>
+          <select id="badge_type" class="form-control">
+            <option value="Theory">Theory</option>
+            <option value="Revision">Revision</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Display Name *</label>
+          <input type="text" id="badge_display" class="form-control" placeholder="e.g., 2027 Revision" required>
+        </div>
+        <button type="submit" class="btn btn-primary">+ Add Badge</button>
+      </form>
+    </div>
+
+    <!-- 2. Create New Exam -->
+    <div class="card">
+      <h3 style="margin-bottom: 14px;">2. Create New Exam</h3>
+      <form id="exam-form" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end;">
+        <div class="form-group">
+          <label>Badge *</label>
+          <select id="exam_badge_id" class="form-control" required></select>
+        </div>
+        <div class="form-group">
+          <label>Test No. *</label>
+          <input type="text" id="exam_test_no" class="form-control" placeholder="e.g., 01" required>
+        </div>
+        <div class="form-group">
+          <label>Exam Title *</label>
+          <input type="text" id="exam_title" class="form-control" placeholder="e.g., 2027 Revision 01" required>
+        </div>
+        <button type="submit" class="btn btn-primary">+ Create Exam</button>
+      </form>
+    </div>
+
+    <!-- 3. Enter Student Mark -->
+    <div class="card">
+      <h3 style="margin-bottom: 14px;">3. Enter / Update Student Mark</h3>
+      <form id="mark-form" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end;">
+        <div class="form-group">
+          <label>Select Exam *</label>
+          <select id="mark_exam_id" class="form-control" required></select>
+        </div>
+        <div class="form-group">
+          <label>Student ID *</label>
+          <input type="number" id="mark_student_id" class="form-control" placeholder="e.g., 27001" required>
+        </div>
+        <div class="form-group">
+          <label>Mark (0 - 100) *</label>
+          <input type="number" step="0.01" min="0" max="100" id="mark_value" class="form-control" placeholder="e.g., 78.5" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Save Mark</button>
+      </form>
+    </div>
+
+    <!-- 4. Add Gallery Item -->
+    <div class="card">
+      <h3 style="margin-bottom: 14px;">4. Add Photo to Gallery</h3>
+      <form id="gallery-form" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end;">
+        <div class="form-group">
+          <label>Image URL *</label>
+          <input type="url" id="gallery_url" class="form-control" placeholder="https://..." required>
+        </div>
+        <div class="form-group">
+          <label>Caption</label>
+          <input type="text" id="gallery_title" class="form-control" placeholder="e.g., Revision Seminar 2027">
+        </div>
+        <button type="submit" class="btn btn-primary">+ Add Photo</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

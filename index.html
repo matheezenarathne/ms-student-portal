@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In | Matheesha Senarathne</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <div class="brand-badge">MATHEESHA SENARATHNE</div>
+      <h1>Student Learning Portal</h1>
+      <p>Sign in with your Google account to access your Student ID, QR code, and exam analytics.</p>
+      
+      <button id="google-login-btn" class="google-btn">
+        <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" width="20">
+        Continue with Google
+      </button>
+
+      <div style="margin-top: 24px;">
+        <button id="theme-toggle" class="btn btn-outline" style="font-size: 12px;">🌓 Switch Theme</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+</html>

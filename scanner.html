@@ -171,11 +171,9 @@
     </div>
   </div>
 
-  <!-- ඔයාගේ දැනට තියෙන config file -->
   <script src="js/supabase-config.js"></script>
   <script>
     const DEFAULT_SUPABASE_URL = 'https://frkwjltjxcjentfsdknt.supabase.co';
-    // අවශ්‍ය නම් මෙතනත් anon key එක දාන්න පුළුවන් (නැත්නම් page එකේ box එකෙන් දාන්න)
     const DEFAULT_SUPABASE_ANON_KEY = '';
 
     let html5QrcodeScanner;
@@ -187,7 +185,6 @@
         return cachedClient;
       }
 
-      // 1. window එකේ දැනටමත් තියෙන Supabase client එක සෙවීම
       const knownKeys = ['supabaseClient', 'sb', 'db', 'client', 'supabaseInstance'];
       for (const k of knownKeys) {
         if (window[k] && typeof window[k].from === 'function') {
@@ -206,7 +203,6 @@
         } catch (_) {}
       }
 
-      // 2. Saved localStorage / default / manual key වලින් client එක create කිරීම
       const savedKey = localStorage.getItem('ms_scanner_anon_key') || '';
       const savedUrl = localStorage.getItem('ms_scanner_url') || DEFAULT_SUPABASE_URL;
       const keyToUse = (savedKey || DEFAULT_SUPABASE_ANON_KEY).trim();
@@ -296,15 +292,16 @@
           return;
         }
 
-        // 1. student_id column එකෙන් සෙවීම
+        // 1. 'student_id' column එකෙන් සෙවීම (UUID syntax error එක වළක්වා ගැනීමට)
         let { data, error } = await client
           .from('students')
           .select('*')
           .eq('student_id', cleanId)
           .maybeSingle();
 
-        // 2. හමු නොවුණොත් 'id' column එකෙන් සෙවීම
-        if (!data && !error) {
+        // 2. scan කළේ සම්පූර්ණ UUID string එකක් නම් පමණක් 'id' column එකෙන් සෙවීම
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
+        if (!data && !error && isUuid) {
           const resById = await client
             .from('students')
             .select('*')
@@ -312,18 +309,6 @@
             .maybeSingle();
           data = resById.data;
           error = resById.error;
-        }
-
-        // 3. scan කළේ numeric ID එකක් නම් (උදා: 27001) number විදිහටත් සෙවීම
-        if (!data && !error && /^\d+$/.test(cleanId)) {
-          const numId = Number(cleanId);
-          const resNum = await client
-            .from('students')
-            .select('*')
-            .or(`student_id.eq.${numId},id.eq.${numId}`)
-            .maybeSingle();
-          data = resNum.data;
-          error = resNum.error;
         }
 
         if (error) {

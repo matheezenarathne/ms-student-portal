@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Student Scanner | Matheesha Senarathne</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #0ea5e9;
+      --success: #22c55e;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+    }
+    .container {
+      width: 100%;
+      max-width: 480px;
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 18px;
+    }
+    .header h2 { margin: 0 0 6px; font-size: 1.35rem; }
+    .header p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    #reader {
+      width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .status {
+      text-align: center;
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-top: 10px;
+    }
+    .student-card {
+      display: none;
+      border-left: 5px solid var(--success);
+    }
+    .student-card.error {
+      border-left-color: var(--danger);
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--success);
+      margin-bottom: 10px;
+    }
+    .badge.not-found {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--danger);
+    }
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.95rem;
+    }
+    .detail-row:last-child { border-bottom: none; }
+    .detail-label { color: var(--muted); }
+    .detail-value { font-weight: 600; }
+    .btn {
+      width: 100%;
+      margin-top: 14px;
+      padding: 11px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h2>Student QR Pass Scanner</h2>
+      <p>Scan student QR code to view profile & mark attendance</p>
+    </div>
+
+    <div class="card">
+      <div id="reader"></div>
+      <div id="scan-status" class="status">Camera starting... Point at student QR code.</div>
+    </div>
+
+    <div id="result-card" class="card student-card">
+      <span id="result-badge" class="badge">VERIFIED STUDENT</span>
+      <div id="student-details"></div>
+      <button class="btn" onclick="resumeScanner()">Scan Next Student</button>
+    </div>
+  </div>
+
+  <!-- ඔයාගේ දැනට තියෙන supabase-config.js load කිරීම -->
+  <script src="js/supabase-config.js"></script>
+  <script>
+    let html5QrcodeScanner;
+    let isProcessing = false;
+
+    function getClient() {
+      return window.supabaseClient || window.sb || window.db || window.supabase;
+    }
+
+    async function fetchStudentByQR(qrText) {
+      const client = getClient();
+      const resultCard = document.getElementById('result-card');
+      const detailsBox = document.getElementById('student-details');
+      const badge = document.getElementById('result-badge');
+      const statusEl = document.getElementById('scan-status');
+
+      const cleanId = qrText.trim();
+      statusEl.textContent = 'Checking ID: ' + cleanId + '...';
+
+      // 'students' table එකේ student_id (හෝ id) අනුව සෙවීම
+      const { data, error } = await client
+        .from('students')
+        .select('*')
+        .eq('student_id', cleanId)
+        .maybeSingle();
+
+      resultCard.style.display = 'block';
+
+      if (error || !data) {
+        resultCard.classList.add('error');
+        badge.className = 'badge not-found';
+        badge.textContent = 'NOT FOUND';
+        detailsBox.innerHTML = `<p style="margin:6px 0;">QR Code (<b>${cleanId}</b>) සඳහා ළමයෙක් හමු නොවීය.</p>`;
+        statusEl.textContent = 'Scan complete.';
+        return;
+      }
+
+      resultCard.classList.remove('error');
+      badge.className = 'badge';
+      badge.textContent = 'VERIFIED STUDENT';
+
+      // ඔයාගේ students table එකේ ඇති columns මෙතන පෙන්වයි
+      detailsBox.innerHTML = `
+        <div class="detail-row"><span class="detail-label">Student ID</span><span class="detail-value">${data.student_id || data.id || '-'}</span></div>
+        <div class="detail-row"><span class="detail-label">Full Name</span><span class="detail-value">${data.full_name || data.name || '-'}</span></div>
+        <div class="detail-row"><span class="detail-label">Batch / Centre</span><span class="detail-value">${data.batch || data.centre || '-'}</span></div>
+        <div class="detail-row"><span class="detail-label">Phone</span><span class="detail-value">${data.phone || '-'}</span></div>
+        <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value">${data.status || 'Active'}</span></div>
+      `;
+
+      statusEl.textContent = 'Student verified successfully!';
+    }
+
+    function onScanSuccess(decodedText) {
+      if (isProcessing) return;
+      isProcessing = true;
+      if (html5QrcodeScanner) {
+        html5QrcodeScanner.pause(true);
+      }
+      fetchStudentByQR(decodedText);
+    }
+
+    function resumeScanner() {
+      isProcessing = false;
+      document.getElementById('result-card').style.display = 'none';
+      document.getElementById('scan-status').textContent = 'Ready for next QR code...';
+      if (html5QrcodeScanner) {
+        html5QrcodeScanner.resume();
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      html5QrcodeScanner = new Html5QrcodeScanner(
+        'reader',
+        { fps: 10, qrbox: { width: 230, height: 230 } },
+        false
+      );
+      html5QrcodeScanner.render(onScanSuccess);
+    });
+  </script>
+</body>
+</html>

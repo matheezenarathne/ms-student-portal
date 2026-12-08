@@ -17,7 +17,6 @@
       --accent: #0ea5e9;
       --success: #22c55e;
       --danger: #ef4444;
-      --warn: #f59e0b;
     }
     * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
     body {
@@ -159,13 +158,15 @@
 
     <div class="card">
       <button class="btn btn-secondary" style="margin-top:0;" onclick="toggleManualConfig()">
-        Supabase Connection Settings (If Needed)
+        Supabase & Column Settings
       </button>
       <div id="manual-box" class="manual-box">
         <label>Supabase Project URL</label>
         <input id="cfg-url" type="text" value="https://frkwjltjxcjentfsdknt.supabase.co" />
         <label>Supabase Anon (Public) Key</label>
         <input id="cfg-key" type="password" placeholder="Paste anon key here..." />
+        <label>Match Column Name (Optional — default: student_id)</label>
+        <input id="cfg-col" type="text" value="student_id" placeholder="e.g. student_id, id, index_no" />
         <button class="btn" onclick="saveManualConfig()">Connect & Save</button>
       </div>
     </div>
@@ -234,25 +235,27 @@
       const isOpen = box.style.display === 'block';
       box.style.display = isOpen ? 'none' : 'block';
 
-      const savedUrl = localStorage.getItem('ms_scanner_url') || DEFAULT_SUPABASE_URL;
+      document.getElementById('cfg-url').value = localStorage.getItem('ms_scanner_url') || DEFAULT_SUPABASE_URL;
+      document.getElementById('cfg-col').value = localStorage.getItem('ms_scanner_col') || 'student_id';
       const savedKey = localStorage.getItem('ms_scanner_anon_key') || '';
-      document.getElementById('cfg-url').value = savedUrl;
       if (savedKey) document.getElementById('cfg-key').value = savedKey;
     }
 
     function saveManualConfig() {
       const urlVal = document.getElementById('cfg-url').value.trim();
       const keyVal = document.getElementById('cfg-key').value.trim();
+      const colVal = (document.getElementById('cfg-col').value || 'student_id').trim();
       if (!urlVal || !keyVal) {
         alert('URL සහ Anon Key දෙකම ඇතුළත් කරන්න.');
         return;
       }
       localStorage.setItem('ms_scanner_url', urlVal);
       localStorage.setItem('ms_scanner_anon_key', keyVal);
+      localStorage.setItem('ms_scanner_col', colVal);
       cachedClient = null;
       updateConnectionBadge();
       document.getElementById('manual-box').style.display = 'none';
-      alert('Supabase connection save වුණා! දැන් QR code එක scan කරන්න.');
+      alert('Settings save වුණා! දැන් QR code එක scan කරන්න.');
     }
 
     function showCard(isError, badgeText, htmlContent, statusText) {
@@ -274,6 +277,25 @@
       statusEl.textContent = statusText;
     }
 
+    function isTypeSyntaxError(err) {
+      if (!err) return false;
+      const msg = String(err.message || '').toLowerCase();
+      return err.code === '22P02' || msg.includes('invalid input syntax');
+    }
+
+    async function tryQueryColumn(client, columnName, value) {
+      const { data, error } = await client
+        .from('students')
+        .select('*')
+        .eq(columnName, value)
+        .maybeSingle();
+
+      if (error && isTypeSyntaxError(error)) {
+        return { data: null, error: null, skippedTypeMismatch: true };
+      }
+      return { data, error, skippedTypeMismatch: false };
+    }
+
     async function fetchStudentByQR(qrText) {
       const cleanId = String(qrText || '').trim();
       const statusEl = document.getElementById('scan-status');
@@ -286,52 +308,71 @@
           showCard(
             true,
             'SUPABASE CLIENT MISSING',
-            `<p><b>Scanned Text:</b> ${cleanId}</p><p>පහළ <b>Supabase Connection Settings</b> වල Anon Key එක දාලා <b>Connect & Save</b> කරන්න.</p>`,
+            `<p><b>Scanned Text:</b> ${cleanId}</p><p>පහළ <b>Supabase & Column Settings</b> වල Anon Key එක දාලා <b>Connect & Save</b> කරන්න.</p>`,
             'Supabase key needed.'
           );
           return;
         }
 
-        // 1. 'student_id' column එකෙන් සෙවීම (UUID syntax error එක වළක්වා ගැනීමට)
-        let { data, error } = await client
-          .from('students')
-          .select('*')
-          .eq('student_id', cleanId)
-          .maybeSingle();
+        const preferredCol = (localStorage.getItem('ms_scanner_col') || 'student_id').trim();
+        const candidateCols = [...new Set([preferredCol, 'student_id', 'student_no', 'index_no', 'reg_no', 'qr_code'])];
 
-        // 2. scan කළේ සම්පූර්ණ UUID string එකක් නම් පමණක් 'id' column එකෙන් සෙවීම
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
-        if (!data && !error && isUuid) {
-          const resById = await client
-            .from('students')
-            .select('*')
-            .eq('id', cleanId)
-            .maybeSingle();
-          data = resById.data;
-          error = resById.error;
+        let foundData = null;
+        let lastError = null;
+        let anyTypeMismatch = false;
+
+        for (const col of candidateCols) {
+          // 1. String/raw value එකෙන් සෙවීම
+          const resRaw = await tryQueryColumn(client, col, cleanId);
+          if (resRaw.skippedTypeMismatch) anyTypeMismatch = true;
+          if (resRaw.error) {
+            lastError = resRaw.error;
+            break;
+          }
+          if (resRaw.data) {
+            foundData = resRaw.data;
+            break;
+          }
+
+          // 2. ඉලක්කම් පමණක් තියෙන value එකක් නම් Number විදිහටත් සෙවීම
+          if (/^\d+$/.test(cleanId)) {
+            const resNum = await tryQueryColumn(client, col, Number(cleanId));
+            if (resNum.skippedTypeMismatch) anyTypeMismatch = true;
+            if (resNum.error) {
+              lastError = resNum.error;
+              break;
+            }
+            if (resNum.data) {
+              foundData = resNum.data;
+              break;
+            }
+          }
         }
 
-        if (error) {
+        if (lastError) {
           showCard(
             true,
             'DATABASE ERROR',
-            `<p><b>Scanned Text:</b> ${cleanId}</p><p style="color:#fca5a5;">${error.message}</p>`,
+            `<p><b>Scanned Text:</b> ${cleanId}</p><p style="color:#fca5a5;">${lastError.message}</p>`,
             'Database error.'
           );
           return;
         }
 
-        if (!data) {
+        if (!foundData) {
+          const hint = anyTypeMismatch
+            ? `<p style="color:#fcd34d;font-size:0.86rem;">Tip: Column data type එක නොගැලපෙන නිසා type check skip වුණා. QR එකේ තියෙන value එක තියෙන්නේ කුමන column එකේද කියලා <b>Supabase & Column Settings</b> වල දාන්න.</p>`
+            : '';
           showCard(
             true,
             'NOT FOUND',
-            `<p><b>Scanned Text:</b> ${cleanId}</p><p>මෙම ID එකට අදාළ ළමයෙක් <code>students</code> table එකේ හමු නොවීය.</p>`,
+            `<p><b>Scanned Text:</b> ${cleanId}</p><p>මෙම value එකට අදාළ record එකක් <code>students</code> table එකේ හමු නොවීය.</p>${hint}`,
             'Student not found.'
           );
           return;
         }
 
-        const rowsHtml = Object.entries(data)
+        const rowsHtml = Object.entries(foundData)
           .map(([k, v]) => `
             <div class="detail-row">
               <span class="detail-label">${k}</span>

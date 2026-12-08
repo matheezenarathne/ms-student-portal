@@ -1,53 +1,75 @@
-// Theme Initialization
-const savedTheme = localStorage.getItem('theme') || 'light';
-document.documentElement.setAttribute('data-theme', savedTheme);
-
-const themeBtn = document.getElementById('theme-toggle');
-if (themeBtn) {
-  themeBtn.addEventListener('click', () => {
-    const current = document.documentElement.getAttribute('data-theme');
-    const next = current === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('theme', next);
-  });
-}
-
-// Check current session on load
-async function checkUserSession() {
-  const { data: { session } } = await supabaseClient.auth.getSession();
-  if (session) {
-    await routeUser(session.user);
+(function () {
+  function getClient() {
+    if (window.supabaseClient) return window.supabaseClient;
+    if (window.sb) return window.sb;
+    if (window.supabase && typeof window.supabase.auth?.signInWithOAuth === 'function') {
+      return window.supabase;
+    }
+    return null;
   }
-}
 
-// Route user based on whether they are already registered
-async function routeUser(user) {
-  // Check if student profile exists
-  const { data: student, error } = await supabaseClient
-    .from('students')
-    .select('student_id')
-    .eq('auth_uid', user.id)
-    .maybeSingle();
-
-  if (student) {
-    window.location.href = 'dashboard.html';
-  } else {
-    window.location.href = 'register.html';
+  function getBaseUrl() {
+    const cleanUrl = window.location.href.split('#')[0].split('?')[0];
+    if (cleanUrl.endsWith('/')) {
+      return cleanUrl;
+    }
+    return cleanUrl.substring(0, cleanUrl.lastIndexOf('/') + 1);
   }
-}
 
-// Google Sign-In Trigger
-const googleBtn = document.getElementById('google-login-btn');
-if (googleBtn) {
-  googleBtn.addEventListener('click', async () => {
-    const { error } = await supabaseClient.auth.signInWithOAuth({
+  function setStatus(msg) {
+    const el = document.getElementById('auth-status-msg') || document.getElementById('status-msg');
+    if (el) {
+      el.textContent = msg || '';
+    }
+  }
+
+  async function signInWithGoogle() {
+    const client = getClient();
+    if (!client || !client.auth || typeof client.auth.signInWithOAuth !== 'function') {
+      setStatus('Supabase client not initialized. Check js/supabase-config.js.');
+      alert('Supabase client initialize වෙලා නෑ. js/supabase-config.js බලන්න.');
+      return;
+    }
+
+    const redirectUrl = getBaseUrl() + 'dashboard.html';
+    setStatus('Redirecting to Google...');
+
+    const { data, error } = await client.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: window.location.origin + '/index.html'
+        redirectTo: redirectUrl
       }
     });
-    if (error) alert('Login Error: ' + error.message);
-  });
-}
 
-checkUserSession();
+    if (error) {
+      setStatus('Login error: ' + error.message);
+      alert('Google Login Error: ' + error.message);
+    } else if (!data || !data.url) {
+      setStatus('No redirect URL returned from Supabase.');
+    }
+  }
+
+  async function signOut() {
+    const client = getClient();
+    if (!client || !client.auth) return;
+    await client.auth.signOut();
+    window.location.href = getBaseUrl() + 'index.html';
+  }
+
+  function attachLoginButton() {
+    const btn =
+      document.getElementById('google-login-btn') ||
+      document.getElementById('login-google') ||
+      document.getElementById('google-signin-btn') ||
+      document.querySelector('[data-google-login]');
+
+    if (btn && !btn.dataset.authBound) {
+      btn.dataset.authBound = 'true';
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        signInWithGoogle();
+      });
+    }
+  }
+
+  window.signInWithGoogle = sign

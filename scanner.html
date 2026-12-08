@@ -278,6 +278,19 @@
       return err.code === '22P02' || msg.includes('invalid input syntax');
     }
 
+    async function queryStudentId(client, val) {
+      const { data, error } = await client
+        .from('students')
+        .select('*')
+        .eq('student_id', val)
+        .maybeSingle();
+
+      if (error && isTypeMismatchError(error)) {
+        return { data: null, error: null };
+      }
+      return { data, error };
+    }
+
     async function fetchStudentByQR(qrText) {
       const cleanId = String(qrText || '').trim();
       const statusEl = document.getElementById('scan-status');
@@ -296,37 +309,35 @@
           return;
         }
 
-        let studentRow = null;
-
-        // 1. ඉලක්කම් පමණක් තියෙන ID එකක් නම් (උදා: 27001) මුලින් Number එකකින් student_id සෙවීම
-        if (/^\d+$/.test(cleanId)) {
-          const numRes = await client
-            .from('students')
-            .select('*')
-            .eq('student_id', Number(cleanId))
-            .maybeSingle();
-
-          if (numRes.error && !isTypeMismatchError(numRes.error)) {
-            showCard(
-              true,
-              'DATABASE ERROR',
-              `<p><b>Scanned Text:</b> ${cleanId}</p><p style="color:#fca5a5;">${numRes.error.message}</p>`,
-              'Database error.'
-            );
-            return;
-          }
-          studentRow = numRes.data || null;
+        // QR text එකේ අග ඉලක්කම් තියෙනවා නම් (උදා: MS-STUDENT-27001 -> 27001) ඒකත් candidate list එකට එකතු කිරීම
+        const trailingDigitsMatch = cleanId.match(/(\d+)$/);
+        const candidates = [cleanId];
+        if (trailingDigitsMatch && trailingDigitsMatch[1] !== cleanId) {
+          candidates.push(trailingDigitsMatch[1]);
         }
 
-        // 2. හමු නොවුණොත් String විදිහට student_id සෙවීම
-        if (!studentRow) {
-          const strRes = await client
-            .from('students')
-            .select('*')
-            .eq('student_id', cleanId)
-            .maybeSingle();
+        let studentRow = null;
 
-          if (strRes.error && !isTypeMismatchError(strRes.error)) {
+        for (const cand of candidates) {
+          if (/^\d+$/.test(cand)) {
+            const numRes = await queryStudentId(client, Number(cand));
+            if (numRes.error) {
+              showCard(
+                true,
+                'DATABASE ERROR',
+                `<p><b>Scanned Text:</b> ${cleanId}</p><p style="color:#fca5a5;">${numRes.error.message}</p>`,
+                'Database error.'
+              );
+              return;
+            }
+            if (numRes.data) {
+              studentRow = numRes.data;
+              break;
+            }
+          }
+
+          const strRes = await queryStudentId(client, cand);
+          if (strRes.error) {
             showCard(
               true,
               'DATABASE ERROR',
@@ -335,14 +346,17 @@
             );
             return;
           }
-          studentRow = strRes.data || null;
+          if (strRes.data) {
+            studentRow = strRes.data;
+            break;
+          }
         }
 
         if (!studentRow) {
           showCard(
             true,
             'NOT FOUND',
-            `<p><b>Scanned Text:</b> ${cleanId}</p><p><code>student_id = ${cleanId}</code> සඳහා record එකක් <code>students</code> table එකේ හමු නොවීය.</p>`,
+            `<p><b>Scanned Text:</b> ${cleanId}</p><p>මෙම ID එකට අදාළ record එකක් <code>students</code> table එකේ හමු නොවීය.</p>`,
             'Student not found.'
           );
           return;

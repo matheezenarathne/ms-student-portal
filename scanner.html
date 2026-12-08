@@ -79,13 +79,14 @@
     .detail-row {
       display: flex;
       justify-content: space-between;
+      gap: 12px;
       padding: 8px 0;
       border-bottom: 1px solid var(--border);
-      font-size: 0.95rem;
+      font-size: 0.92rem;
     }
     .detail-row:last-child { border-bottom: none; }
     .detail-label { color: var(--muted); }
-    .detail-value { font-weight: 600; }
+    .detail-value { font-weight: 600; text-align: right; word-break: break-word; }
     .btn {
       width: 100%;
       margin-top: 14px;
@@ -119,65 +120,123 @@
     </div>
   </div>
 
-  <!-- ඔයාගේ දැනට තියෙන supabase-config.js load කිරීම -->
   <script src="js/supabase-config.js"></script>
   <script>
     let html5QrcodeScanner;
     let isProcessing = false;
 
     function getClient() {
-      return window.supabaseClient || window.sb || window.db || window.supabase;
+      if (window.supabaseClient && typeof window.supabaseClient.from === 'function') return window.supabaseClient;
+      if (window.sb && typeof window.sb.from === 'function') return window.sb;
+      if (window.db && typeof window.db.from === 'function') return window.db;
+      if (window.client && typeof window.client.from === 'function') return window.client;
+      if (window.supabase && typeof window.supabase.from === 'function') return window.supabase;
+
+      for (const key of Object.keys(window)) {
+        try {
+          const val = window[key];
+          if (val && typeof val === 'object' && typeof val.from === 'function') {
+            return val;
+          }
+        } catch (_) {}
+      }
+      return null;
     }
 
-    async function fetchStudentByQR(qrText) {
-      const client = getClient();
+    function showCard(isError, badgeText, htmlContent, statusText) {
       const resultCard = document.getElementById('result-card');
       const detailsBox = document.getElementById('student-details');
       const badge = document.getElementById('result-badge');
       const statusEl = document.getElementById('scan-status');
 
-      const cleanId = qrText.trim();
-      statusEl.textContent = 'Checking ID: ' + cleanId + '...';
-
-      // 'students' table එකේ student_id (හෝ id) අනුව සෙවීම
-      const { data, error } = await client
-        .from('students')
-        .select('*')
-        .eq('student_id', cleanId)
-        .maybeSingle();
-
       resultCard.style.display = 'block';
-
-      if (error || !data) {
+      if (isError) {
         resultCard.classList.add('error');
         badge.className = 'badge not-found';
-        badge.textContent = 'NOT FOUND';
-        detailsBox.innerHTML = `<p style="margin:6px 0;">QR Code (<b>${cleanId}</b>) සඳහා ළමයෙක් හමු නොවීය.</p>`;
-        statusEl.textContent = 'Scan complete.';
-        return;
+      } else {
+        resultCard.classList.remove('error');
+        badge.className = 'badge';
       }
+      badge.textContent = badgeText;
+      detailsBox.innerHTML = htmlContent;
+      statusEl.textContent = statusText;
+    }
 
-      resultCard.classList.remove('error');
-      badge.className = 'badge';
-      badge.textContent = 'VERIFIED STUDENT';
+    async function fetchStudentByQR(qrText) {
+      const cleanId = String(qrText || '').trim();
+      const statusEl = document.getElementById('scan-status');
+      statusEl.textContent = 'Scanned: ' + cleanId + ' (Searching...)';
 
-      // ඔයාගේ students table එකේ ඇති columns මෙතන පෙන්වයි
-      detailsBox.innerHTML = `
-        <div class="detail-row"><span class="detail-label">Student ID</span><span class="detail-value">${data.student_id || data.id || '-'}</span></div>
-        <div class="detail-row"><span class="detail-label">Full Name</span><span class="detail-value">${data.full_name || data.name || '-'}</span></div>
-        <div class="detail-row"><span class="detail-label">Batch / Centre</span><span class="detail-value">${data.batch || data.centre || '-'}</span></div>
-        <div class="detail-row"><span class="detail-label">Phone</span><span class="detail-value">${data.phone || '-'}</span></div>
-        <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value">${data.status || 'Active'}</span></div>
-      `;
+      try {
+        const client = getClient();
+        if (!client) {
+          showCard(
+            true,
+            'CONFIG ERROR',
+            `<p><b>Scanned Text:</b> ${cleanId}</p><p>Supabase client හමු නොවීය. <code>js/supabase-config.js</code> පරීක්ෂා කරන්න.</p>`,
+            'Supabase client missing.'
+          );
+          return;
+        }
 
-      statusEl.textContent = 'Student verified successfully!';
+        // 'students' table එකේ student_id අනුව සෙවීම
+        let { data, error } = await client
+          .from('students')
+          .select('*')
+          .eq('student_id', cleanId)
+          .maybeSingle();
+
+        // student_id වලින් හමු නොවුණොත් 'id' column එකෙනුත් සෙවීම
+        if (!data && !error) {
+          const resById = await client
+            .from('students')
+            .select('*')
+            .eq('id', cleanId)
+            .maybeSingle();
+          data = resById.data;
+          error = resById.error;
+        }
+
+        if (error) {
+          showCard(
+            true,
+            'DATABASE ERROR',
+            `<p><b>Scanned Text:</b> ${cleanId}</p><p style="color:#fca5a5;">${error.message}</p>`,
+            'Database query error.'
+          );
+          return;
+        }
+
+        if (!data) {
+          showCard(
+            true,
+            'NOT FOUND',
+            `<p><b>Scanned Text:</b> ${cleanId}</p><p>මෙම ID එකට අදාළ ළමයෙක් <code>students</code> table එකේ හමු නොවීය.</p>`,
+            'Student not found.'
+          );
+          return;
+        }
+
+        const rowsHtml = Object.entries(data)
+          .map(([k, v]) => `<div class="detail-row"><span class="detail-label">${k}</span><span class="detail-value">${v ?? '-'}</span></div>`)
+          .join('');
+
+        showCard(false, 'VERIFIED STUDENT', rowsHtml, 'Student verified: ' + cleanId);
+      } catch (err) {
+        showCard(
+          true,
+          'SCRIPT ERROR',
+          `<p><b>Scanned Text:</b> ${cleanId}</p><p style="color:#fca5a5;">${err.message}</p>`,
+          'Error occurred.'
+        );
+      }
     }
 
     function onScanSuccess(decodedText) {
       if (isProcessing) return;
       isProcessing = true;
       if (html5QrcodeScanner) {
-        html5QrcodeScanner.pause(true);
+        try { html5QrcodeScanner.pause(true); } catch (_) {}
       }
       fetchStudentByQR(decodedText);
     }
@@ -187,7 +246,7 @@
       document.getElementById('result-card').style.display = 'none';
       document.getElementById('scan-status').textContent = 'Ready for next QR code...';
       if (html5QrcodeScanner) {
-        html5QrcodeScanner.resume();
+        try { html5QrcodeScanner.resume(); } catch (_) {}
       }
     }
 
